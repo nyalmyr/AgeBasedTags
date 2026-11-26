@@ -241,9 +241,10 @@ public class AgeTagService
 			cancellationToken.ThrowIfCancellationRequested();
 			var tuple = await ProcessItemInternalAsync(items[i], forceRetag, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
 			scanLog.WriteLine(tuple.Item1);
+			bool parentRaised = false;
 			if (tuple.ProposedTag != null && items[i] is Series series)
-				await SyncDescendantsAsync(series, tuple.ProposedTag, cancellationToken).ConfigureAwait(false);
-			if (tuple.Item2)
+				parentRaised = await SyncDescendantsAsync(series, tuple.ProposedTag, cancellationToken).ConfigureAwait(false);
+			if (tuple.Item2 || parentRaised)
 			{
 				changedCount++;
 				_logger.LogInformation("{Line}", tuple.Item1);
@@ -477,7 +478,7 @@ public class AgeTagService
 		return (changed: true, oldTag: oldTag, newTag: newTag);
 	}
 
-	private async Task SyncDescendantsAsync(Series series, string parentTag, CancellationToken ct)
+	private async Task<bool> SyncDescendantsAsync(Series series, string parentTag, CancellationToken ct)
 	{
 		var config = Plugin.Instance!.Configuration;
 		var prefix = string.IsNullOrWhiteSpace(config.TagPrefix) ? "AGE+" : config.TagPrefix.Trim();
@@ -488,6 +489,20 @@ public class AgeTagService
 			ParentId = series.Id, Recursive = true,
 			IncludeItemTypes = new[] { BaseItemKind.Season, BaseItemKind.Episode }
 		});
+		bool parentRaised = false;
+		if (!config.AllowAgeDecrease && int.TryParse(parentValue, out var originalAge))
+		{
+			var floor = children.SelectMany(c => c.Tags ?? Array.Empty<string>())
+				.Where(t => IsAgeTag(t, prefix)).Select(t => int.TryParse(t.Substring(prefix.Length), out var age) ? age : -1)
+				.DefaultIfEmpty(originalAge).Max();
+			if (floor > originalAge)
+			{
+				parentValue = floor.ToString();
+				var raised = await SetAgeTagAsync(series, parentValue, prefix, ct).ConfigureAwait(false);
+				parentRaised = raised.changed;
+				_logger.LogInformation("AgeBasedTags: series={Id} raised to descendant age={Age}; dryRun={DryRun}", series.Id, floor, config.DryRun);
+			}
+		}
 		int changed = 0;
 		foreach (var child in children)
 		{
@@ -503,6 +518,7 @@ public class AgeTagService
 			if (result.changed) changed++;
 		}
 		_logger.LogInformation("AgeBasedTags: descendants series={Id}, inspected={Total}, changed={Changed}, dryRun={DryRun}", series.Id, children.Count, changed, config.DryRun);
+		return parentRaised;
 	}
 
 	private (string name, string year) GetLogNameAndYear(BaseItem item)

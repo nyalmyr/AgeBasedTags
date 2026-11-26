@@ -96,7 +96,7 @@ public class AgeBasedTagsAutoTask : IScheduledTask
 			return;
 		}
 		string tagPrefix = (string.IsNullOrWhiteSpace(pluginConfiguration.TagPrefix) ? "AGE+" : pluginConfiguration.TagPrefix.Trim());
-		if ((HasFinalAgeTag(target, tagPrefix) && e.Item is not Episode && e.Item is not Season) || !_inFlight.TryAdd(target.Id, 0))
+		if ((HasFinalAgeTag(target, tagPrefix) && e.Item is Movie) || !_inFlight.TryAdd(target.Id, 0))
 		{
 			return;
 		}

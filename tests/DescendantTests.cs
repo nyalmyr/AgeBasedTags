@@ -33,6 +33,7 @@ public class DescendantTests
   var method=typeof(AgeTagService).GetMethod("SyncDescendantsAsync",BindingFlags.Instance|BindingFlags.NonPublic);Assert.NotNull(method);
   await (Task)method.Invoke(service,new object[]{series,parentTag,CancellationToken.None})!;
   Assert.Equal(new[]{"favorite",expected},ep.Tags);Assert.Equal(new[]{expected},season.Tags);
+  if (!dryRun && parentTag == "AGE+10") Assert.Equal(new[]{"AGE+17"},series.Tags);
  }
  [Fact] public async Task NewEpisodeOfAlreadyTaggedSeriesIsSynchronizedWithoutTmdb()
  {
