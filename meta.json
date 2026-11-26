@@ -1,0 +1,10 @@
+{
+  "name": "AgeBasedTags",
+  "guid": "2f1874b0-aef7-4835-90d6-525360789152",
+  "version": "1.1.0.0",
+  "targetAbi": "12.4.0.0",
+  "status": "Active",
+  "autoUpdate": false,
+  "description": "Tags par \u00e2ge \u00e0 partir des certifications TMDB.",
+  "owner": "nyalmyr"
+}

@@ -1,0 +1,169 @@
+﻿<!DOCTYPE html>
+<html>
+<head>
+    <title>AgeBasedTags</title>
+</head>
+<body>
+<div data-role="page" class="page type-interior pluginConfigurationPage" id="AgeBasedTagsConfigPage">
+
+    <div data-role="content">
+        <div class="content-primary">
+
+            <h1>AgeBasedTags</h1>
+
+            <form id="AgeBasedTagsConfigForm">
+
+                <div class="inputContainer">
+                    <input is="emby-input" id="tmdbApiKey" label="TMDB API Key" type="password" />
+                </div>
+
+                <div class="inputContainer">
+                    <input is="emby-input" id="countries" label="Pays (ordre de priorité, CSV ISO2)" type="text" />
+                    <div class="fieldDescription">Ex: FR,US,JP,FI,DK,GB,CH,ES,IT,CN</div>
+                </div>
+
+                <div class="checkboxContainer">
+                    <label>
+                        <input is="emby-checkbox" id="autoNewOnly" type="checkbox" />
+                        <span>Auto: tagger seulement les nouveaux éléments (post-ajout)</span>
+                    </label>
+                </div>
+
+                <div class="inputContainer">
+                    <input is="emby-input" id="tagPrefix" label="Préfixe du tag (1 tag par item)" type="text" />
+                    <div class="fieldDescription">Ex: AGE+</div>
+                </div>
+
+                <div class="checkboxContainer"><label><input is="emby-checkbox" id="dryRun" type="checkbox" /><span>Simulation : journaliser les tags proposés sans modifier la bibliothèque</span></label></div>
+                <div class="checkboxContainer"><label><input is="emby-checkbox" id="allowDecrease" type="checkbox" /><span>Autoriser les baisses d'âge lors d'un scan (peut élargir l'accès des enfants)</span></label></div>
+                <h2>Mapping (JSON)</h2>
+
+                <div class="inputContainer">
+                    <textarea is="emby-textarea" id="mappingJson" label="age-certifications.json (contenu)" rows="18"></textarea>
+                    <div class="fieldDescription">
+                        Stratégie: on récupère la certification TMDB par pays (ordre ci-dessus). Si vide/TP/NR/exclu/absent du mapping -> pays suivant.
+                        Si trouvé -> tag "AGE+{age}". Sinon -> tag "AGE+NotFound".
+                    </div>
+                </div>
+
+                <div class="verticalSection">
+                    <button is="emby-button" type="button" class="raised" id="btnDownload">Télécharger le JSON</button>
+                    <label class="raised" style="display:inline-block; margin-left: 10px;">
+                        <input type="file" id="fileUpload" accept=".json,application/json" style="display:none;" />
+                        <button is="emby-button" type="button" class="raised" id="btnUpload">Importer un JSON</button>
+                    </label>
+                    <button is="emby-button" type="button" class="raised" id="btnReset" style="margin-left: 10px;">Reset (défaut)</button>
+                </div>
+
+                <div class="verticalSection">
+                    <button is="emby-button" type="submit" class="raised button-submit">Enregistrer</button>
+                </div>
+
+            </form>
+
+        </div>
+    </div>
+
+<script type="text/javascript">
+(function () {
+    var pluginId = '2f1874b0-aef7-4835-90d6-525360789152';
+
+    function getPage() {
+        return document.getElementById('AgeBasedTagsConfigPage');
+    }
+
+    function getForm() {
+        return document.getElementById('AgeBasedTagsConfigForm');
+    }
+
+    function loadConfig() {
+        return ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+            document.getElementById('tmdbApiKey').value = config.TmdbApiKey || '';
+            document.getElementById('countries').value = config.CountryPriorityCsv || 'FR,US,JP,FI,DK,GB,CH,ES,IT,CN';
+            document.getElementById('allowDecrease').checked = config.AllowAgeDecrease === true;
+            document.getElementById('dryRun').checked = config.AllowAgeDecrease = document.getElementById('allowDecrease').checked;
+            config.DryRun === true;
+            document.getElementById('autoNewOnly').checked = (config.AutoTagNewItemsOnly !== false);
+            document.getElementById('tagPrefix').value = config.TagPrefix || 'AGE+';
+            document.getElementById('mappingJson').value = config.AgeCertificationMappingJson || '';
+        });
+    }
+
+    function saveConfig() {
+        return ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+            config.TmdbApiKey = document.getElementById('tmdbApiKey').value || '';
+            config.CountryPriorityCsv = document.getElementById('countries').value || '';
+            JSON.parse(document.getElementById('mappingJson').value);
+            config.AllowAgeDecrease = document.getElementById('allowDecrease').checked;
+            config.DryRun = document.getElementById('dryRun').checked;
+            config.AutoTagNewItemsOnly = document.getElementById('autoNewOnly').checked;
+            config.TagPrefix = document.getElementById('tagPrefix').value || 'AGE+';
+            config.AgeCertificationMappingJson = document.getElementById('mappingJson').value || '';
+            return ApiClient.updatePluginConfiguration(pluginId, config);
+        });
+    }
+
+    function downloadJson() {
+        var text = document.getElementById('mappingJson').value || '';
+        var blob = new Blob([text], { type: 'application/json;charset=utf-8' });
+        var url = URL.createObjectURL(blob);
+
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = 'age-certifications.json';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+
+        setTimeout(function () { URL.revokeObjectURL(url); }, 250);
+    }
+
+    function uploadJson() {
+        document.getElementById('fileUpload').click();
+    }
+
+    function handleFileSelected(evt) {
+        var file = evt.target.files && evt.target.files[0];
+        if (!file) return;
+
+        var reader = new FileReader();
+        reader.onload = function () {
+            document.getElementById('mappingJson').value = reader.result || '';
+            Dashboard.alert('JSON importé (n\'oublie pas d\'Enregistrer).');
+        };
+        reader.readAsText(file);
+
+        evt.target.value = '';
+    }
+
+    function resetDefault() {
+        return ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+            // On recharge la config depuis le serveur, puis on force la valeur par défaut en re-sauvant vide:
+            // le serveur gardera la valeur par défaut si tu n'as jamais changé (sinon tu peux coller ton JSON).
+            // Ici on met juste un message explicite.
+            Dashboard.alert('Reset: colle ton JSON par défaut ici si besoin (ou réinstalle la config).');
+        });
+    }
+
+    getPage().addEventListener('pageshow', function () {
+        loadConfig();
+    });
+
+    getForm().addEventListener('submit', function (e) {
+        e.preventDefault();
+        saveConfig().then(function () {
+            Dashboard.processPluginConfigurationUpdateResult();
+        }).catch(function () { Dashboard.alert('Configuration non enregistrée : vérifier le JSON et la connexion.'); });
+        return false;
+    });
+
+    document.getElementById('btnDownload').addEventListener('click', downloadJson);
+    document.getElementById('btnUpload').addEventListener('click', uploadJson);
+    document.getElementById('fileUpload').addEventListener('change', handleFileSelected);
+    document.getElementById('btnReset').addEventListener('click', resetDefault);
+})();
+</script>
+
+</div>
+</body>
+</html>
