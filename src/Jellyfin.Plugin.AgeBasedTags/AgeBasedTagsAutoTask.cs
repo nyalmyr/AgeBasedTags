@@ -86,7 +86,7 @@ public class AgeBasedTagsAutoTask : IScheduledTask
 	private void OnItemChanged(object? sender, ItemChangeEventArgs e)
 	{
 		PluginConfiguration pluginConfiguration = Plugin.Instance?.Configuration ?? new PluginConfiguration();
-		if (!pluginConfiguration.AutoTagNewItemsOnly || e.Item == null)
+		if (!pluginConfiguration.AutoTagNewItemsOnly || e.Item == null || AgeTagService.IsWriting(e.Item.Id))
 		{
 			return;
 		}
@@ -96,7 +96,7 @@ public class AgeBasedTagsAutoTask : IScheduledTask
 			return;
 		}
 		string tagPrefix = (string.IsNullOrWhiteSpace(pluginConfiguration.TagPrefix) ? "AGE+" : pluginConfiguration.TagPrefix.Trim());
-		if (HasFinalAgeTag(target, tagPrefix) || !_inFlight.TryAdd(target.Id, 0))
+		if ((HasFinalAgeTag(target, tagPrefix) && e.Item is not Episode && e.Item is not Season) || !_inFlight.TryAdd(target.Id, 0))
 		{
 			return;
 		}

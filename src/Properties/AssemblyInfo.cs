@@ -5,8 +5,8 @@ using System.Runtime.Versioning;
 
 [assembly: AssemblyCompany("Jellyfin.Plugin.AgeBasedTags")]
 [assembly: AssemblyConfiguration("Release")]
-[assembly: AssemblyFileVersion("1.1.0.0")]
-[assembly: AssemblyInformationalVersion("1.1.0")]
+[assembly: AssemblyFileVersion("1.1.1.0")]
+[assembly: AssemblyInformationalVersion("1.1.1")]
 [assembly: AssemblyProduct("Jellyfin.Plugin.AgeBasedTags")]
 [assembly: AssemblyTitle("Jellyfin.Plugin.AgeBasedTags")]
-[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.1.1.0")]

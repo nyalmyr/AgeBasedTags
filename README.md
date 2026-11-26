@@ -2,7 +2,7 @@
 
 Plugin Jellyfin : attribue aux films et séries un tag `AGE+<âge>` à partir des certifications TMDB, pour les listes de tags autorisés des comptes enfants.
 
-## Version 1.1.0
+## Version 1.1.1
 
 Cible : Jellyfin **12.4.0** / .NET **10**. Les sources ont été reconstituées depuis le plugin 1.0.0 installé, puis corrigées et testées ; elles ne constituent pas la récupération de son historique Git original.
 
@@ -32,7 +32,7 @@ Dans la configuration du plugin : saisir sa propre clé TMDB, vérifier le mappi
 
 Configurer Jellyfin pour **autoriser uniquement** les tags voulus (par exemple `AGE+0`, `AGE+6`, `AGE+7`, `AGE+10`). Ne jamais autoriser `AGE+NotFound`. Les nouveaux contenus sans tag restent exclus de cette liste. Vérifier chaque compte enfant et l'accès aux épisodes après tout changement de politique.
 
-Le plugin ne modifie pas les utilisateurs ni leurs politiques. Les tags des séries sont portés par la série, pas dupliqués sur chaque épisode. Il faut conserver le même préfixe que les listes autorisées des comptes.
+Le plugin ne modifie pas les utilisateurs ni leurs politiques. Les tags des séries sont synchronisés sur leurs saisons et épisodes, y compris lors de l'ajout d'un épisode à une série déjà classée. Les anciens tags d'âge plus permissifs des descendants sont remplacés. Un âge enfant déjà plus élevé reste conservé sauf autorisation des baisses d'âge. Une série non classée transmet `AGE+NotFound` à ses descendants. Les autres tags sont conservés. Il faut conserver le même préfixe que les listes autorisées des comptes.
 
 Les certifications nationales et leur conversion configurable ne sont pas une garantie qu'un film convient à chaque enfant. Une série peut contenir des épisodes plus sensibles que sa classification globale. La version actuelle ne réévalue pas automatiquement les certifications déjà enregistrées : lancer un scan pour les actualiser. Les erreurs réseau d'un événement automatique seront réessayées au prochain événement ou scan, pas par une file persistante. Les journaux doivent être purgés périodiquement par l'exploitant.
 

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Concurrent;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
@@ -196,6 +197,8 @@ public class AgeTagService
 		Timeout = TimeSpan.FromSeconds(20)
 	};
 
+	private static readonly ConcurrentDictionary<Guid, byte> Writing = new();
+	internal static bool IsWriting(Guid id) => Writing.ContainsKey(id);
 	private readonly ILibraryManager _libraryManager;
 	private readonly HttpClient _http;
 
@@ -236,8 +239,10 @@ public class AgeTagService
 		for (int i = 0; i < items.Count; i++)
 		{
 			cancellationToken.ThrowIfCancellationRequested();
-			(string, bool) tuple = await ProcessItemInternalAsync(items[i], forceRetag, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+			var tuple = await ProcessItemInternalAsync(items[i], forceRetag, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
 			scanLog.WriteLine(tuple.Item1);
+			if (tuple.ProposedTag != null && items[i] is Series series)
+				await SyncDescendantsAsync(series, tuple.ProposedTag, cancellationToken).ConfigureAwait(false);
 			if (tuple.Item2)
 			{
 				changedCount++;
@@ -282,8 +287,10 @@ public class AgeTagService
 		scanLog.WriteLine("AgeBasedTags scan: " + scanName);
 		scanLog.WriteLine($"Started: {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
 		scanLog.WriteLine(new string('-', 110));
-		(string, bool) tuple = await ProcessItemInternalAsync(item, forceRetag, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+		var tuple = await ProcessItemInternalAsync(item, forceRetag, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
 		scanLog.WriteLine(tuple.Item1);
+		if (tuple.ProposedTag != null && item is Series series)
+			await SyncDescendantsAsync(series, tuple.ProposedTag, cancellationToken).ConfigureAwait(false);
 		scanLog.WriteLine(new string('-', 110));
 		scanLog.WriteLine($"Finished: {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
 		if (tuple.Item2)
@@ -297,11 +304,11 @@ public class AgeTagService
 		_logger.LogInformation("AgeBasedTags: scan file written to: {Path}", scanLog.FilePath);
 	}
 
-	private async Task<(string Line, bool Changed)> ProcessItemInternalAsync(BaseItem item, bool forceRetag, CancellationToken cancellationToken)
+	private async Task<(string Line, bool Changed, string? ProposedTag)> ProcessItemInternalAsync(BaseItem item, bool forceRetag, CancellationToken cancellationToken)
 	{
 		if (item == null)
 		{
-			return (Line: "❌ item=null", Changed: false);
+			return (Line: "❌ item=null", Changed: false, ProposedTag: null);
 		}
 		PluginConfiguration config = Plugin.Instance?.Configuration ?? new PluginConfiguration();
 		string tagPrefix = (string.IsNullOrWhiteSpace(config.TagPrefix) ? "AGE+" : config.TagPrefix.Trim());
@@ -316,11 +323,11 @@ public class AgeTagService
 		string text = GetCurrentAgeTag(item, tagPrefix) ?? "-";
 		if (string.IsNullOrWhiteSpace(config.TmdbApiKey))
 		{
-			return (Line: $"\ud83d\udff0 {FormatHeader(item)} | JFId={jfId} | Name=\"{name}\" | Year={year} | TMDb={tmdbStr} | Rating=\"-\" | Country=- | OldTag=\"{text}\" | NewTag=\"{text}\" | Note=\"NoApiKey\"", Changed: false);
+			return (Line: $"\ud83d\udff0 {FormatHeader(item)} | JFId={jfId} | Name=\"{name}\" | Year={year} | TMDb={tmdbStr} | Rating=\"-\" | Country=- | OldTag=\"{text}\" | NewTag=\"{text}\" | Note=\"NoApiKey\"", Changed: false, ProposedTag: null);
 		}
 		if (!forceRetag && text != "-" && !text.EndsWith("NotFound", StringComparison.OrdinalIgnoreCase))
 		{
-			return (Line: $"\ud83d\udff0 {FormatHeader(item)} | JFId={jfId} | Name=\"{name}\" | Year={year} | TMDb={tmdbStr} | Rating=\"-\" | Country=- | OldTag=\"{text}\" | NewTag=\"{text}\" | Note=\"SkipAlreadyTagged\"", Changed: false);
+			return (Line: $"\ud83d\udff0 {FormatHeader(item)} | JFId={jfId} | Name=\"{name}\" | Year={year} | TMDb={tmdbStr} | Rating=\"-\" | Country=- | OldTag=\"{text}\" | NewTag=\"{text}\" | Note=\"SkipAlreadyTagged\"", Changed: false, ProposedTag: text);
 		}
 		MappingRoot mapping = MappingRoot.TryParse(config.AgeCertificationMappingJson, _logger);
 		List<string> countryOrder = ParseCountries(config.CountryPriorityCsv);
@@ -387,7 +394,7 @@ public class AgeTagService
 		string value4 = (string.IsNullOrWhiteSpace(usedCountry) ? "-" : usedCountry);
 		string value5 = ((countryOrder.Count == 0) ? "-" : string.Join(",", countryOrder));
 		string value6 = ((value == "NotFound" || note != "-") ? $" | Tried=\"{value5}\" | Note=\"{note}\"" : string.Empty);
-		return (Line: $"{value2} {FormatHeader(item)} | JFId={jfId} | Name=\"{name}\" | Year={year} | TMDb={tmdbStr} | Rating=\"{value3}\" | Country={value4} | OldTag=\"{tuple2.Item2 ?? "-"}\" | NewTag=\"{tuple2.Item3}\"{value6}", Changed: tuple2.Item1);
+		return (Line: $"{value2} {FormatHeader(item)} | JFId={jfId} | Name=\"{name}\" | Year={year} | TMDb={tmdbStr} | Rating=\"{value3}\" | Country={value4} | OldTag=\"{tuple2.Item2 ?? "-"}\" | NewTag=\"{tuple2.Item3}\"{value6}", Changed: tuple2.Item1, ProposedTag: tuple2.Item3);
 	}
 
 	private static string FormatHeader(BaseItem item)
@@ -464,8 +471,38 @@ public class AgeTagService
 		list.Add(newTag);
 		if (Plugin.Instance?.Configuration.DryRun == true) return (false, oldTag, newTag);
 		item.Tags = list.Distinct<string>(StringComparer.OrdinalIgnoreCase).ToArray();
-		await _libraryManager.UpdateItemAsync(item, item, (ItemUpdateType)16, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+		Writing.TryAdd(item.Id, 0);
+		try { await _libraryManager.UpdateItemAsync(item, item, (ItemUpdateType)16, cancellationToken).ConfigureAwait(false); }
+		finally { Writing.TryRemove(item.Id, out _); }
 		return (changed: true, oldTag: oldTag, newTag: newTag);
+	}
+
+	private async Task SyncDescendantsAsync(Series series, string parentTag, CancellationToken ct)
+	{
+		var config = Plugin.Instance!.Configuration;
+		var prefix = string.IsNullOrWhiteSpace(config.TagPrefix) ? "AGE+" : config.TagPrefix.Trim();
+		if (!IsAgeTag(parentTag, prefix)) throw new InvalidOperationException("Invalid parent tag.");
+		var parentValue = parentTag.Substring(prefix.Length);
+		var children = _libraryManager.GetItemList(new InternalItemsQuery
+		{
+			ParentId = series.Id, Recursive = true,
+			IncludeItemTypes = new[] { BaseItemKind.Season, BaseItemKind.Episode }
+		});
+		int changed = 0;
+		foreach (var child in children)
+		{
+			ct.ThrowIfCancellationRequested();
+			var value = parentValue;
+			if (!config.AllowAgeDecrease && int.TryParse(parentValue, out var parentAge))
+			{
+				var previous = (child.Tags ?? Array.Empty<string>()).Where(t => IsAgeTag(t, prefix))
+					.Select(t => int.TryParse(t.Substring(prefix.Length), out var age) ? age : -1).DefaultIfEmpty(-1).Max();
+				value = Math.Max(parentAge, previous).ToString();
+			}
+			var result = await SetAgeTagAsync(child, value, prefix, ct).ConfigureAwait(false);
+			if (result.changed) changed++;
+		}
+		_logger.LogInformation("AgeBasedTags: descendants series={Id}, inspected={Total}, changed={Changed}, dryRun={DryRun}", series.Id, children.Count, changed, config.DryRun);
 	}
 
 	private (string name, string year) GetLogNameAndYear(BaseItem item)
